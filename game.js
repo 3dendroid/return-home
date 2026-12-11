@@ -1163,10 +1163,11 @@ const update = (dt, now) => {
   // --- люди с фонарём ходят по куску улицы туда-обратно
   // взрослый с фонарём: заметил — останавливается, кричит «Эй!» и всматривается; не ушёл из луча вовремя — поймали
   for (const m of people) {
-    const ax = p.x - m.x, ay = p.y - m.y, dm = Math.hypot(ax, ay);
+    const [ox, oy] = handPt(m, ...PERSON_LAMP);              // свет идёт из фонаря в правой руке
+    const ax = p.x - ox, ay = p.y - oy, dm = Math.hypot(ax, ay);
     let da = Math.atan2(ay, ax) - m.dir; da = Math.atan2(Math.sin(da), Math.cos(da));
     const see = p.lamp ? 1 : .6;                             // без фонаря замечают только вблизи
-    const sees = (range, half) => !safe && dm < range * see && Math.abs(da) < half && losClear(m.x, m.y, p.x, p.y);
+    const sees = (range, half) => !safe && dm < range * see && Math.abs(da) < half && losClear(ox, oy, p.x, p.y);
     if (m.state === 'alert') {
       danger = true;
       m.dir += Math.max(-1.8 * dt, Math.min(1.8 * dt, da)); m.av = 0;   // ведёт фонарём за мальчиком
@@ -1187,20 +1188,21 @@ const update = (dt, now) => {
     }
     m.x = m.ax + (m.bx - m.ax) * m.s; m.y = m.ay + (m.by - m.ay) * m.s;
     if (dm < 18 && !safe) return die('seen');                    // столкнулся вплотную
-    if (dm < 290 * see && Math.abs(da) < .6 && dm < 300 && losClear(m.x, m.y, p.x, p.y)) danger = true;
+    if (dm < 290 * see && Math.abs(da) < .6 && dm < 300 && losClear(ox, oy, p.x, p.y)) danger = true;
     if (m.state !== 'cool' && sees(D.cone, .38)) { m.state = 'alert'; m.t = D.aim + .2; hey(m.x); }
   }
 
   // --- охотники
   for (const h of hunters) {
     h.flash = Math.max(0, h.flash - dt);
-    const ax = p.x - h.x, ay = p.y - h.y, dh = Math.hypot(ax, ay);
+    const [ox, oy] = handPt(h, ...RIFLE_LAMP);               // луч идёт из фонаря на стволе
+    const ax = p.x - ox, ay = p.y - oy, dh = Math.hypot(ax, ay);
     let da = Math.atan2(ay, ax) - h.dir; da = Math.atan2(Math.sin(da), Math.cos(da));
-    const sees = (range, half) => !safe && dh < range * (p.lamp ? 1 : .6) && Math.abs(da) < half && losClear(h.x, h.y, p.x, p.y);
+    const sees = (range, half) => !safe && dh < range * (p.lamp ? 1 : .6) && Math.abs(da) < half && losClear(ox, oy, p.x, p.y);
     if (h.state === 'scan') {
       const want = h.base + Math.sin(now / 1700 + h.ph) * 1.1;   // медленно водит лучом из стороны в сторону
       let tr = want - h.dir; tr = Math.atan2(Math.sin(tr), Math.cos(tr)); h.dir += tr * Math.min(1, dt * 2);
-      if (dh < D.hunt * 1.2 && Math.abs(da) < .6 && losClear(h.x, h.y, p.x, p.y)) danger = true;
+      if (dh < D.hunt * 1.2 && Math.abs(da) < .6 && losClear(ox, oy, p.x, p.y)) danger = true;
       if (sees(D.hunt, .3)) { h.state = 'aim'; h.t = D.aim; cock(h.x); }
     } else if (h.state === 'aim') {
       danger = true;
@@ -1251,11 +1253,22 @@ const update = (dt, now) => {
 let camX = 0, camY = 0, windR = 180, beamL = 0, darkC = null, beamC = null;
 const BEAM_W = .5;                                  // полуширина луча к его длине (≈ 27°)
 const beamLen = () => D.light * (windy ? 1.6 : 1.9);
+const LENS = [8.5 * 1.2, 12.2 * 1.2];               // линза фонарика в правой руке мальчика (вперёд, вправо), с учётом масштаба спрайта
+const lensAt = () => {                              // где линза на карте: луч идёт из правой руки, а не из центра
+  const c = Math.cos(p.dir), s = Math.sin(p.dir);
+  return [p.x + c * LENS[0] - s * LENS[1], p.y + s * LENS[0] + c * LENS[1]];
+};
+const handPt = (o, f, r) => {                       // точка в руке персонажа: f — вперёд, r — вправо (в пикселях карты)
+  const c = Math.cos(o.dir), s = Math.sin(o.dir);
+  return [o.x + c * f - s * r, o.y + s * f + c * r];
+};
+const PERSON_LAMP = [6 * 1.6, 14 * 1.6];            // фонарь взрослого в правой руке (drawPerson, масштаб 1.6)
+const RIFLE_LAMP = [22 * 1.6, 12 * 1.6];            // фонарь на стволе ружья охотника, ружьё в правой руке
 const beamInside = (x, y) => {                    // точка в луче фонаря мальчика и не за домом
   if (!p.lamp || beamL < 20) return false;
-  const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
+  const [lx, ly] = lensAt(), dx = x - lx, dy = y - ly, d = Math.hypot(dx, dy);
   let a = Math.atan2(dy, dx) - p.dir; a = Math.atan2(Math.sin(a), Math.cos(a));
-  return d < beamL * .95 && Math.abs(a) < .42 && losClear(p.x, p.y, x, y);
+  return d < beamL * .95 && Math.abs(a) < .42 && losClear(lx, ly, x, y);
 };
 const beamSprite = () => {                         // мягкий клин света, смотрит вправо, рисуется один раз
   if (beamC) return beamC;
@@ -1351,6 +1364,7 @@ const CINES = {
 CINES.outro5 = [...CINES.outro, CINES.stove];
 const startCine = kind => {
   state = 'cine'; cine = {kind, i: -1, t: 0}; document.body.classList.add('cine'); danger = false;
+  tipEl.classList.remove('on'); tipT = 0; tipQ.length = 0;                               // подсказки не висят поверх сцены
   for (const k in keys) keys[k] = false; joy = null; touch = null;
   cineNext();
 };
@@ -1681,7 +1695,7 @@ const drawMoto = (sx, sy, a, now) => {             // мотоцикл с кол
   ctx.fillStyle = '#ff3a2a'; ctx.fillRect(-27, -1.5, 2.5, 3);                                               // стоп-сигнал
   ctx.restore();
 };
-const drawPerson = (sx, sy, dir, step, look) => {
+const drawPerson = (sx, sy, dir, step, look, rifle) => {
   ctx.save(); ctx.translate(sx, sy); ctx.rotate(dir); ctx.scale(1.6, 1.6);
   const sw = Math.sin(step) * 5;
   ctx.fillStyle = 'rgba(20,30,40,.35)'; ctx.beginPath(); ctx.ellipse(3, 4, 13, 10, 0, 0, 7); ctx.fill();
@@ -1694,12 +1708,18 @@ const drawPerson = (sx, sy, dir, step, look) => {
   ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(6, 0); ctx.stroke();
   ctx.fillStyle = 'rgba(0,0,0,.25)';
   ctx.beginPath(); ctx.arc(-sw * .8, -12, 3.6, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(sw * .8, 12, 3.6, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 12, 3.6, 0, 7); ctx.fill();                              // правая рука не болтается — в ней фонарь или ружьё
   ctx.fillStyle = look.coat;
   ctx.beginPath(); ctx.arc(-sw * .8, -12, 3, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(sw * .8, 12, 3, 0, 7); ctx.fill();
-  ctx.fillStyle = '#3a3a3a'; ctx.fillRect(sw * .8 + 2, 12.5, 4, 3);                    // фонарь
-  ctx.fillStyle = '#ffcf7a'; ctx.beginPath(); ctx.arc(sw * .8 + 6, 14, 2, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 12, 3, 0, 7); ctx.fill();
+  if (rifle) {                                                                          // ружьё в правой руке, фонарь на стволе (RIFLE_LAMP)
+    ctx.fillStyle = '#5a3a22'; ctx.fillRect(-1, 10.6, 8, 2.8);
+    ctx.fillStyle = '#2b2d30'; ctx.fillRect(7, 11.2, 15, 1.6);
+    ctx.fillStyle = '#9aa0a6'; ctx.fillRect(18, 10.2, 3.5, 3.6);
+  } else {
+    ctx.fillStyle = '#3a3a3a'; ctx.fillRect(2, 12.5, 4, 3);                            // фонарь (PERSON_LAMP)
+    ctx.fillStyle = '#ffcf7a'; ctx.beginPath(); ctx.arc(6, 14, 2, 0, 7); ctx.fill();
+  }
   if (look.hat === 'ushanka') {
     ctx.fillStyle = look.hatCol; ctx.beginPath(); ctx.arc(1, 0, 6.8, 0, 7); ctx.fill();
     ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(-4, -8, 5, 4); ctx.fillRect(-4, 4, 5, 4);
@@ -1729,14 +1749,15 @@ const drawBoy = (sx, sy, dir, step) => {
   ctx.fillStyle = '#2e6cb5'; ctx.beginPath(); ctx.ellipse(-1, 0, 6.5, 9, 0, 0, 7); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = .8;                          // стёжка пуховика
   for (const yy of [-5, 0, 5]) { ctx.beginPath(); ctx.moveTo(-6, yy); ctx.lineTo(4, yy); ctx.stroke(); }
+  const rw = p.lamp ? 0 : sw;                                                             // с включённым фонарём правая рука держит его ровно
   ctx.fillStyle = '#2e6cb5';
   ctx.beginPath(); ctx.arc(-sw * .7, -10, 2.8, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(sw * .7, 10, 2.8, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(rw * .7, 10, 2.8, 0, 7); ctx.fill();
   ctx.fillStyle = '#c23b3b';                                                              // варежки
   ctx.beginPath(); ctx.arc(-sw * .7 + 2, -11.5, 2.2, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(sw * .7 + 2, 11.5, 2.2, 0, 7); ctx.fill();
-  ctx.fillStyle = '#4a4a50'; ctx.fillRect(sw * .7 + 3, 11, 5, 2.4);                     // фонарик
-  ctx.fillStyle = p.lamp ? '#ffe08a' : '#6a6a60'; ctx.beginPath(); ctx.arc(sw * .7 + 8.5, 12.2, 1.6, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(rw * .7 + 2, 11.5, 2.2, 0, 7); ctx.fill();
+  ctx.fillStyle = '#4a4a50'; ctx.fillRect(rw * .7 + 3, 11, 5, 2.4);                     // фонарик
+  ctx.fillStyle = p.lamp ? '#ffe08a' : '#6a6a60'; ctx.beginPath(); ctx.arc(rw * .7 + 8.5, 12.2, 1.6, 0, 7); ctx.fill();   // линза — отсюда идёт луч (LENS)
   ctx.fillStyle = '#c23b3b'; ctx.beginPath(); ctx.ellipse(2, 0, 3, 7, 0, 0, 7); ctx.fill();   // шарф на шее
   ctx.fillStyle = '#e2c9a8'; ctx.beginPath(); ctx.arc(6.5, 0, 2.8, 0, 7); ctx.fill();          // лицо (большая голова)
   ctx.fillStyle = '#c23b3b'; ctx.beginPath(); ctx.arc(1.5, 0, 6.6, 0, 7); ctx.fill();         // вязаная шапка
@@ -1878,12 +1899,7 @@ const draw = now => {
   for (const w of wolves) drawBeast(w, true, now);
   for (const m of people) if (vis(m.x - camX, m.y - camY, 40)) drawPerson(m.x - camX, m.y - camY, m.dir, m.step, m.look);
   for (const h of hunters) if (vis(h.x - camX, h.y - camY, 50)) {
-    drawPerson(h.x - camX, h.y - camY, h.dir, 0, h.look);
-    ctx.save(); ctx.translate(h.x - camX, h.y - camY); ctx.rotate(h.dir);          // ружьё
-    ctx.fillStyle = '#5a3a22'; ctx.fillRect(2, 9, 12, 4);
-    ctx.fillStyle = '#2b2d30'; ctx.fillRect(13, 9.6, 22, 2.6);
-    ctx.fillStyle = '#9aa0a6'; ctx.fillRect(28, 8.6, 5, 4.6);                       // фонарь на стволе
-    ctx.restore();
+    drawPerson(h.x - camX, h.y - camY, h.dir, 0, h.look, true);
   }
   if (moto.on && vis(moto.x - camX, moto.y - camY, 60)) drawMoto(moto.x - camX, moto.y - camY, moto.face, now);
   if (p.grace <= 0 || Math.floor(now / 120) % 2) drawBoy(W / 2, H / 2, p.dir, p.step);
@@ -1918,10 +1934,11 @@ const draw = now => {
   dx2.globalCompositeOperation = 'destination-out';
   if (beamL > 8) {
     const bl = beamL * flick, bs = beamSprite();
-    dx2.save(); dx2.translate(W / 2 + Math.cos(p.dir) * 8, H / 2 + Math.sin(p.dir) * 8); dx2.rotate(p.dir);
+    const [lx, ly] = lensAt();                                                    // луч выходит из фонарика в правой руке
+    dx2.save(); dx2.translate(lx - p.x + W / 2, ly - p.y + H / 2); dx2.rotate(p.dir);
     dx2.drawImage(bs, 0, -bl * BEAM_W, bl, bl * BEAM_W * 2); dx2.restore();
     dx2.globalCompositeOperation = 'source-over'; dx2.fillStyle = '#000';
-    shadows(dx2, p.x, p.y, bl + 20, W / 2 - p.x, H / 2 - p.y);
+    shadows(dx2, lx, ly, bl + 20, W / 2 - p.x, H / 2 - p.y);
     dx2.globalCompositeOperation = 'destination-out';
   }
   const g = dx2.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, R);
@@ -1954,7 +1971,7 @@ const draw = now => {
   for (const m of people) {
     const x = m.x - camX, y = m.y - camY;
     if (!vis(x, y, 260)) continue;
-    const lx = x + Math.cos(m.dir) * 14, ly = y + Math.sin(m.dir) * 14;
+    const [lx, ly] = handPt(m, ...PERSON_LAMP).map((v, i) => v - (i ? camY : camX));   // луч из фонаря в правой руке
     litCone(coneSprite(D.cone + 10, m.state === 'alert' ? 'alert' : 'lamp'), lx + camX, ly + camY, m.dir);
     ctx.drawImage(GLOW_LAMP, lx - 22, ly - 22);
     if (m.state === 'alert') { ctx.font = '700 22px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffa04a'; ctx.fillText('!', x, y - 26); }
@@ -1962,7 +1979,7 @@ const draw = now => {
   for (const h of hunters) {                       // луч фонаря на стволе: уже и дальше, холодный; при прицеливании краснеет
     const x = h.x - camX, y = h.y - camY;
     if (!vis(x, y, D.hunt + 40)) continue;
-    const mx = x + Math.cos(h.dir) * 34 - Math.sin(h.dir) * 11, my = y + Math.sin(h.dir) * 34 + Math.cos(h.dir) * 11;
+    const [mx, my] = handPt(h, ...RIFLE_LAMP).map((v, i) => v - (i ? camY : camX));   // луч из фонаря на стволе
     litCone(coneSprite(D.hunt + 10, h.state === 'aim' ? 'aim' : 'hunt'), mx + camX, my + camY, h.dir);
     ctx.drawImage(GLOW_LAMP, mx - 22, my - 22);
     if (h.state === 'aim') { ctx.font = '700 22px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ff5a4a'; ctx.fillText('!', x, y - 26); }
